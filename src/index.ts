@@ -1,0 +1,149 @@
+import dns from 'node:dns';
+import { ActivityType, Client, Events, GatewayIntentBits, REST, Routes, TextChannel } from 'discord.js';
+import { HttpBackendApiClient } from './apiClient.js';
+import { buildSlashCommands } from './commands/definitions.js';
+import { BotCommandRouter, RoleSyncHooks } from './commands/handlers.js';
+import { loadBotConfig } from './config.js';
+
+dns.setDefaultResultOrder('ipv4first');
+
+async function main() {
+  const config = loadBotConfig(process.env);
+  const api = new HttpBackendApiClient(config.backendBaseUrl, config.botServiceToken);
+
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    presence: {
+      status: 'online',
+      activities: [{ name: 'Kaity Client', type: ActivityType.Watching }],
+    },
+  });
+
+  const hooks: RoleSyncHooks = {
+    async grantCustomerRole(discordId: string) {
+      if (!config.customerRoleId) return;
+      try {
+        const guild = await client.guilds.fetch(config.discordGuildId);
+        const member = await guild.members.fetch(discordId).catch(() => null);
+        if (member && !member.roles.cache.has(config.customerRoleId)) {
+          await member.roles.add(config.customerRoleId, 'Kaity Client active license');
+        }
+      } catch (err) {
+        console.warn('Could not grant customer role:', err instanceof Error ? err.message : err);
+      }
+    },
+    async revokeCustomerRole(discordId: string) {
+      if (!config.customerRoleId) return;
+      try {
+        const guild = await client.guilds.fetch(config.discordGuildId);
+        const member = await guild.members.fetch(discordId).catch(() => null);
+        if (member && member.roles.cache.has(config.customerRoleId)) {
+          await member.roles.remove(config.customerRoleId, 'Kaity Client license expired or revoked');
+        }
+      } catch (err) {
+        console.warn('Could not revoke customer role:', err instanceof Error ? err.message : err);
+      }
+    },
+    async logAudit(message: string) {
+      if (!config.auditLogChannelId) return;
+      const ch = await client.channels.fetch(config.auditLogChannelId).catch(() => null);
+      if (ch && ch.isTextBased()) {
+        await (ch as TextChannel).send({ content: `\`[AUDIT]\` ${message}` });
+      }
+    },
+  };
+
+  const router = new BotCommandRouter(config, api, hooks);
+
+  client.once(Events.ClientReady, async (readyClient) => {
+    readyClient.user.setPresence({
+      status: 'online',
+      activities: [{ name: 'Kaity Client', type: ActivityType.Watching }],
+    });
+    console.log(`Kaity Discord Bot connected as ${readyClient.user.tag} (guilds=${readyClient.guilds.cache.size})`);
+    try {
+      const rest = new REST({ version: '10' }).setToken(config.discordToken);
+      if (process.env.SYNC_GLOBAL_COMMANDS === 'true') {
+        await rest.put(Routes.applicationCommands(config.discordClientId), {
+          body: buildSlashCommands(),
+        });
+        console.log('Synced global slash commands');
+      } else {
+        await rest.put(Routes.applicationCommands(config.discordClientId), { body: [] });
+        await rest.put(Routes.applicationGuildCommands(config.discordClientId, config.discordGuildId), {
+          body: buildSlashCommands(),
+        });
+        console.log(`Synced slash commands to guild ${config.discordGuildId}`);
+      }
+    } catch (err) {
+      console.error('Failed to sync guild slash commands:', err instanceof Error ? err.message : err);
+    }
+  });
+
+  client.on(Events.Error, (err) => {
+    console.error('Discord client error:', err.message);
+  });
+  client.on(Events.ShardError, (err, shardId) => {
+    console.error(`Discord shard ${shardId} error:`, err.message);
+  });
+  client.on(Events.ShardDisconnect, (event, shardId) => {
+    console.warn(`Discord shard ${shardId} disconnected (code=${event.code})`);
+  });
+  client.on(Events.ShardResume, (shardId) => {
+    console.log(`Discord shard ${shardId} resumed`);
+  });
+  process.on('unhandledRejection', (err) => {
+    console.error('Unhandled bot promise rejection:', err instanceof Error ? err.message : err);
+  });
+
+  client.on(Events.InteractionCreate, async (interaction) => {
+    try {
+      if (interaction.isChatInputCommand()) {
+        console.log(`[Command] /${interaction.commandName} by ${interaction.user.username} (${interaction.user.id})`);
+        await router.handleCommand(interaction);
+      } else if (interaction.isButton()) {
+        console.log(`[Button] ${interaction.customId} by ${interaction.user.username} (${interaction.user.id})`);
+        await router.handleButton(interaction);
+      } else if (interaction.isModalSubmit()) {
+        console.log(`[Modal] ${interaction.customId} by ${interaction.user.username} (${interaction.user.id})`);
+        await router.handleModalSubmit(interaction);
+      }
+    } catch (err) {
+      console.error('Unhandled interaction error:', err instanceof Error ? err.stack || err.message : err);
+    }
+  });
+
+  // Periodically sync expired licenses and revoke customer roles
+  const syncTimer = setInterval(async () => {
+    try {
+      const res = await api.expireStaleLicenses();
+      for (const item of res.expired) {
+        if (item.ownerDiscordId) {
+          const status = await api.getLicenseStatus(item.ownerDiscordId);
+          if (!status.hasActiveLicense) {
+            await hooks.revokeCustomerRole(item.ownerDiscordId);
+            await hooks.logAudit(`Automatically removed customer role for expired license owner ${item.ownerDiscordId}`);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('License expiration role sync failed:', err instanceof Error ? err.message : err);
+    }
+  }, 60_000);
+  syncTimer.unref();
+
+  const shutdown = async () => {
+    clearInterval(syncTimer);
+    client.destroy();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
+
+  await client.login(config.discordToken);
+}
+
+main().catch((err) => {
+  console.error('Discord bot fatal error:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});
