@@ -135,7 +135,7 @@ export interface BackendApiClient {
     changelog?: string;
     actorDiscordId: string;
   }): Promise<{ ok: boolean; message?: string; release?: { version: string; minecraftVersion: string; fabricLoaderVersion: string; fileName: string; sha256: string } }>;
-  createPersonalizedDownload(input: { discordId: string; discordUsername: string }): Promise<DistributionDownloadResult>;
+  createPersonalizedDownload(input: { discordId: string; discordUsername: string; channel?: string }): Promise<DistributionDownloadResult>;
   getStats(): Promise<{ ok: boolean; stats: SystemStats }>;
   expireStaleLicenses(): Promise<{ ok: boolean; expired: Array<{ licenseId: string; ownerDiscordId: string | null }> }>;
   getGuildSettings(guildId: string): Promise<{ ok: boolean; settings: DiscordGuildSettings }>;
@@ -317,7 +317,7 @@ export class HttpBackendApiClient implements BackendApiClient {
     );
   }
 
-  async createPersonalizedDownload(input: { discordId: string; discordUsername: string }): Promise<DistributionDownloadResult> {
+  async createPersonalizedDownload(input: { discordId: string; discordUsername: string; channel?: string }): Promise<DistributionDownloadResult> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 60000));
     try {
@@ -339,6 +339,7 @@ export class HttpBackendApiClient implements BackendApiClient {
           ok: true,
           delivery: 'attachment',
           distributionId: res.headers.get('x-kaity-distribution-id') ?? undefined,
+          releaseVersion: res.headers.get('x-kaity-release-version') ?? undefined,
           fileName: res.headers.get('x-kaity-filename') ?? match?.[1] ?? 'KaityClient.jar',
           sha256: res.headers.get('x-kaity-sha256') ?? undefined,
           binaryBuffer: Buffer.from(arr),

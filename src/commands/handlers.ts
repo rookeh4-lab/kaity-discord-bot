@@ -91,7 +91,8 @@ export class BotCommandRouter {
     private readonly api: BackendApiClient,
     private readonly hooks: RoleSyncHooks,
     private readonly vault?: BotVault,
-    private readonly giveaways?: GiveawayCommands
+    private readonly giveaways?: GiveawayCommands,
+    private readonly qaApi?: BackendApiClient
   ) {
     this.rateLimiter = new CommandRateLimiter(config.rateLimitMax, config.rateLimitWindowMs);
     this.ticketReview = new TicketReviewHandlers(config, api, hooks);
@@ -124,7 +125,7 @@ export class BotCommandRouter {
   }> {
     const card = new EmbedBuilder()
       .setColor(MONOCHROME_ACCENT)
-      .setTitle('Kaity Client — Download')
+      .setTitle(res.fileName?.startsWith('ModMenuBundle-') ? 'Mod Menu bundle — Download' : 'Kaity Client — Download')
       .setFooter({ text: 'KAITY CLIENT • PERSONAL BUILD • DO NOT SHARE' });
     if (!res.ok) {
       return { content: '', embeds: [card.setDescription(res.message ?? 'Unable to prepare your download. Try again shortly.')] };
@@ -136,7 +137,7 @@ export class BotCommandRouter {
     card.setDescription(attached ? 'Your personal build is ready. Save the JAR attached below.' : 'Your personal build is ready. Use the download button below.')
       .addFields(
         { name: 'File', value: '\x60' + (res.fileName ?? 'KaityClient.jar') + '\x60' },
-        { name: 'Release', value: res.releaseVersion ?? 'Latest', inline: true },
+        { name: 'Release', value: res.releaseVersion ?? 'Version unavailable', inline: true },
         { name: 'Requires', value: 'Minecraft 1.21.11 • Fabric 0.19.2 • Java 21', inline: true },
         { name: 'Installation', value: '1. Save the JAR in your Minecraft \x60mods\x60 folder.\n2. Launch Minecraft with Fabric.\n3. Allow first-launch activation, then press **Right Shift**.' },
       );
@@ -701,11 +702,16 @@ export class BotCommandRouter {
 
   private async handleDownloadCommand(interaction: ChatInputCommandInteraction): Promise<void> {
     await interaction.deferReply({ ephemeral: true });
-    const res = await this.api.createPersonalizedDownload({
+    const requested = interaction.options.getString('channel');
+    const channel = requested === 'qa' || (!requested && this.config.qaDefaultUserIds?.has(interaction.user.id)) ? 'qa' : 'stable';
+    if (channel === 'qa' && !this.qaApi) { await interaction.editReply('QA downloads are temporarily unavailable. Stable was not substituted.'); return; }
+    const res = await (channel === 'qa' ? this.qaApi! : this.api).createPersonalizedDownload({
       discordId: interaction.user.id,
       discordUsername: interaction.user.username,
+      channel,
     });
     const payload = await this.deliverDownloadReply(res);
+    if (channel === 'qa') payload.embeds?.[0]?.addFields({ name: 'Release channel', value: 'QA — enrolled testers only; Minecraft acceptance is pending.' });
     await this.hooks.logAudit(`Customer ${interaction.user.id} requested /download (ok=${res.ok}, delivery=${res.delivery ?? 'none'})`);
     await interaction.editReply({
       content: payload.content,

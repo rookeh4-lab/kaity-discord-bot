@@ -59,7 +59,8 @@ async function main() {
   };
 
   const giveaways = vault ? new GiveawayCommands(vault, api, hooks.grantCustomerRole) : undefined;
-  const router = new BotCommandRouter(config, api, hooks, vault, giveaways);
+  const qaApi = config.qaBackendBaseUrl && config.qaServiceToken ? new HttpBackendApiClient(config.qaBackendBaseUrl, config.qaServiceToken) : undefined;
+  const router = new BotCommandRouter(config, api, hooks, vault, giveaways, qaApi);
   const giveawayTimer = setInterval(() => {
     if (client.isReady()) void giveaways?.tick(client).catch(() => console.error('Giveaway reconciliation failed; persisted state retained'));
   }, 15_000);

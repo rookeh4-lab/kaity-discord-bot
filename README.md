@@ -59,3 +59,9 @@ npm test
 ```
 
 CI runs these checks on pushes and pull requests. Unit tests cover permissions, redemption, download responses, and ticket/review interactions. Live Discord connectivity requires your hosting secrets and a running worker.
+
+## Isolated QA downloads
+
+`/download` uses stable for customers. An explicitly enrolled tester can request `channel: QA`; operators may set `DISCORD_QA_DEFAULT_USER_IDS` to route that tester's plain `/download` to QA. The QA server independently verifies enrollment and the existing license. Missing QA credentials never fall back silently to stable.
+
+Configure `QA_BACKEND_BASE_URL` to the separate `kaity-api-qa` function and `QA_BOT_SERVICE_TOKEN` to its scoped, time-limited operator credential in the hosting secret environment. Configure both together. Keep the production backend/token unchanged. Expired QA credentials require deliberate renewal. QA cards are labelled as awaiting Minecraft acceptance; this routing does not approve a stable release.

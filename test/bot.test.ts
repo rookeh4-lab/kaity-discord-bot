@@ -37,6 +37,24 @@ function createConfig(): BotConfig {
   };
 }
 
+it('routes only explicitly enrolled QA defaults to the separate QA API and never silently falls back', async () => {
+  const config = createConfig(); config.qaDefaultUserIds = new Set(['tester']);
+  const stable = createMockApi(), qa = createMockApi(); let stableCalls = 0, qaCalls = 0;
+  stable.createPersonalizedDownload = async () => { stableCalls++; return { ok: false, message: 'stable fixture' }; };
+  qa.createPersonalizedDownload = async input => { qaCalls++; assert.equal(input.channel, 'qa'); return { ok: true, fileName: 'ModMenuBundle-tester.jar', binaryBuffer: Buffer.from('fixture'), releaseVersion: '1.0.10+qa' }; };
+  const hooks = { grantCustomerRole: async () => undefined, revokeCustomerRole: async () => undefined, logAudit: async () => undefined };
+  const router = new BotCommandRouter(config, stable, hooks, undefined, undefined, qa);
+  const tester = createFakeCommandInteraction({ commandName: 'download', userId: 'tester', roles: [] });
+  await router.handleCommand(tester.interaction); assert.equal(qaCalls, 1); assert.equal(stableCalls, 0); assert.match(JSON.stringify(tester.replies), /QA/);
+  const customer = createFakeCommandInteraction({ commandName: 'download', userId: 'customer', roles: [] });
+  await router.handleCommand(customer.interaction); assert.equal(stableCalls, 1); assert.equal(qaCalls, 1);
+  const explicit = createFakeCommandInteraction({ commandName: 'download', userId: 'tester', roles: [], strings: { channel: 'stable' } });
+  await router.handleCommand(explicit.interaction); assert.equal(stableCalls, 2);
+  const unavailable = new BotCommandRouter(config, stable, hooks);
+  const missing = createFakeCommandInteraction({ commandName: 'download', userId: 'tester', roles: [] });
+  await unavailable.handleCommand(missing.interaction); assert.equal(stableCalls, 2); assert.match(JSON.stringify(missing.replies), /not substituted/);
+});
+
 it('keylist shows encrypted new keys privately, marks legacy keys unavailable and denies non-admins', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'kaity-keylist-'));
   const vault = new BotVault(join(dir, 'vault.enc'), randomBytes(32).toString('base64'));

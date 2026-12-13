@@ -264,7 +264,8 @@ export function buildSlashCommands() {
 
   const downloadCmd = new SlashCommandBuilder()
     .setName('download')
-    .setDescription('Download your personalized Kaity Client JAR');
+    .setDescription('Download your personalized Kaity Client JAR')
+    .addStringOption(opt=>opt.setName('channel').setDescription('Stable by default; QA requires explicit enrollment').addChoices({name:'Stable',value:'stable'},{name:'QA (enrolled testers only)',value:'qa'}));
 
   const licenseCmd = new SlashCommandBuilder()
     .setName('license')
