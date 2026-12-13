@@ -28,6 +28,10 @@ Never put the Discord token, backend service token, database credentials, Supaba
 
 On startup the bot registers commands for `DISCORD_GUILD_ID` and logs `Kaity Discord Bot connected as ...`. By default it clears global commands and uses guild commands; `SYNC_GLOBAL_COMMANDS=true` selects global registration instead. Verify `/client status` (admin) and `/download` in your server after the bot connects. `/download` uses the backend's active release, currently version 1.0.2, and creates a personalized download for a licensed customer.
 
+## Private key lists and giveaways
+
+See [GIVEAWAYS.md](GIVEAWAYS.md) for encrypted vault setup, persistent storage requirements and recovery. `/keylist` shows newly retained keys privately to authorized administrators; legacy keys cannot be recovered from hashes. `/giveaway start` reserves one lifetime license and posts a 24-hour, one-winner panel in the current channel with one `@everyone` announcement. The winner claims privately and then uses `/download`. Set `BOT_VAULT_KEY` and `BOT_VAULT_PATH` before enabling these features. Customer authentication, HWID registration and the stable client release stay unchanged.
+
 ## Local development
 
 ```sh

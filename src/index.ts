@@ -1,15 +1,20 @@
 import dns from 'node:dns';
+import { resolve } from 'node:path';
 import { ActivityType, Client, Events, GatewayIntentBits, REST, Routes, TextChannel } from 'discord.js';
 import { HttpBackendApiClient } from './apiClient.js';
 import { buildSlashCommands } from './commands/definitions.js';
 import { BotCommandRouter, RoleSyncHooks } from './commands/handlers.js';
 import { loadBotConfig } from './config.js';
+import { BotVault } from './vault.js';
+import { GiveawayCommands } from './commands/giveaways.js';
 
 dns.setDefaultResultOrder('ipv4first');
 
 async function main() {
   const config = loadBotConfig(process.env);
   const api = new HttpBackendApiClient(config.backendBaseUrl, config.botServiceToken);
+  const vault = config.vaultKey ? new BotVault(resolve(config.vaultPath ?? 'data/bot-vault.enc'), config.vaultKey) : undefined;
+  if (!vault) console.warn('Encrypted vault disabled: full key recovery and giveaways require BOT_VAULT_KEY and persistent storage');
 
   const client = new Client({
     intents: [GatewayIntentBits.Guilds],
@@ -53,7 +58,12 @@ async function main() {
     },
   };
 
-  const router = new BotCommandRouter(config, api, hooks);
+  const giveaways = vault ? new GiveawayCommands(vault, api, hooks.grantCustomerRole) : undefined;
+  const router = new BotCommandRouter(config, api, hooks, vault, giveaways);
+  const giveawayTimer = setInterval(() => {
+    if (client.isReady()) void giveaways?.tick(client).catch(() => console.error('Giveaway reconciliation failed; persisted state retained'));
+  }, 15_000);
+  giveawayTimer.unref();
 
   client.once(Events.ClientReady, async (readyClient) => {
     readyClient.user.setPresence({
@@ -134,7 +144,9 @@ async function main() {
 
   const shutdown = async () => {
     clearInterval(syncTimer);
+    clearInterval(giveawayTimer);
     client.destroy();
+    vault?.close();
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown());

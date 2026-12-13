@@ -9,6 +9,8 @@ export interface BotConfig {
   auditLogChannelId?: string;
   rateLimitMax: number;
   rateLimitWindowMs: number;
+  vaultKey?: string;
+  vaultPath?: string;
 }
 
 function requireEnv(env: NodeJS.ProcessEnv, name: string): string {
@@ -20,6 +22,7 @@ function requireEnv(env: NodeJS.ProcessEnv, name: string): string {
 }
 
 export function loadBotConfig(env: NodeJS.ProcessEnv = process.env): BotConfig {
+  if (env.BOT_VAULT_KEY?.trim() && !env.BOT_VAULT_PATH?.trim()) throw new Error('BOT_VAULT_PATH must identify a file on persistent storage when BOT_VAULT_KEY is configured');
   const adminRolesRaw = env.DISCORD_ADMIN_ROLE_IDS ?? env.DISCORD_ADMIN_ROLE_ID ?? '';
   const adminRoleIds = new Set(
     adminRolesRaw
@@ -48,5 +51,7 @@ export function loadBotConfig(env: NodeJS.ProcessEnv = process.env): BotConfig {
     auditLogChannelId: env.DISCORD_AUDIT_LOG_CHANNEL_ID?.trim() || env.DISCORD_LOG_CHANNEL_ID?.trim() || undefined,
     rateLimitMax: Math.max(1, Number(env.BOT_RATE_LIMIT_MAX || 12)),
     rateLimitWindowMs: Math.max(1000, Number(env.BOT_RATE_LIMIT_WINDOW_MS || 60_000)),
+    vaultKey: env.BOT_VAULT_KEY?.trim() || undefined,
+    vaultPath: env.BOT_VAULT_PATH?.trim() || undefined,
   };
 }

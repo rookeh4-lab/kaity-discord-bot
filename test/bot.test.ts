@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BotVault } from '../src/vault.js';
 import { describe, it } from 'node:test';
 import { BackendApiClient } from '../src/apiClient.js';
 import {
@@ -31,6 +36,30 @@ function createConfig(): BotConfig {
     rateLimitWindowMs: 60_000,
   };
 }
+
+it('keylist shows encrypted new keys privately, marks legacy keys unavailable and denies non-admins', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kaity-keylist-'));
+  const vault = new BotVault(join(dir, 'vault.enc'), randomBytes(32).toString('base64'));
+  try {
+    const api = createMockApi();
+    const sample = (await api.getLicenseStatus('owner')).licenses[0]!;
+    api.listKeys = async () => ({ ok: true, licenses: [{ ...sample, id: '1' }, { ...sample, id: 'legacy' }] });
+    const audits: string[] = [];
+    const router = new BotCommandRouter(createConfig(), api, { grantCustomerRole: async () => undefined, revokeCustomerRole: async () => undefined, logAudit: async m => { audits.push(m); } }, vault);
+    const generated = createFakeCommandInteraction({ commandName: 'key', subcommand: 'generate', userId: 'admin', roles: ['999999999999999999'], strings: { type: 'lifetime' } });
+    await router.handleCommand(generated.interaction);
+    assert.equal(vault.data.keys['1'], 'KAITY-ABCD-EFGH-JKLM-NPQR');
+    const admin = createFakeCommandInteraction({ commandName: 'keylist', userId: 'admin', roles: ['999999999999999999'] });
+    await router.handleCommand(admin.interaction);
+    assert.equal(admin.replies[0]?.ephemeral, true);
+    assert.match(JSON.stringify(admin.replies), /KAITY-ABCD-EFGH-JKLM-NPQR/);
+    assert.match(JSON.stringify(admin.replies), /full key unavailable/);
+    const denied = createFakeCommandInteraction({ commandName: 'keylist', userId: 'customer', roles: [] });
+    await router.handleCommand(denied.interaction);
+    assert.ok(!JSON.stringify(denied.replies).includes('KAITY-ABCD'));
+    assert.ok(!JSON.stringify(audits).includes('KAITY-ABCD'));
+  } finally { vault.close(); rmSync(dir, { recursive: true, force: true }); }
+});
 
 function createFakeCommandInteraction(opts: {
   commandName: string;

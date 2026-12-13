@@ -279,6 +279,13 @@ export function buildSlashCommands() {
     .setDescription('View customer commands and installation instructions');
 
   return [
+    new SlashCommandBuilder().setName('keylist').setDescription('[Admin] Privately list keys; older keys may be unavailable')
+      .addStringOption(o => o.setName('status').setDescription('License status filter').addChoices(...['unused', 'active', 'expired', 'revoked', 'suspended'].map(value => ({ name: value, value }))))
+      .addIntegerOption(o => o.setName('limit').setDescription('Maximum results').setMinValue(1).setMaxValue(25)),
+    new SlashCommandBuilder().setName('giveaway').setDescription('[Admin] Manage a lifetime-license giveaway')
+      .addSubcommand(s => s.setName('start').setDescription('Start a 24-hour, one-winner giveaway here and ping @everyone'))
+      .addSubcommand(s => s.setName('status').setDescription('Inspect a giveaway').addStringOption(o => o.setName('id').setDescription('Giveaway ID from panel footer').setRequired(true)))
+      .addSubcommand(s => s.setName('cancel').setDescription('Cancel without deleting the reserved license').addStringOption(o => o.setName('id').setDescription('Giveaway ID').setRequired(true))),
     keyCmd,
     hwidCmd,
     activationCmd,

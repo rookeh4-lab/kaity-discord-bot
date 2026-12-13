@@ -17,6 +17,8 @@ import { BackendApiClient, DistributionDownloadResult } from '../apiClient.js';
 import { BotConfig } from '../config.js';
 import { CommandRateLimiter, extractMemberContext, isAuthorizedAdmin } from '../security/permissions.js';
 import { TicketReviewHandlers } from './ticketReviewHandlers.js';
+import { BotVault } from '../vault.js';
+import { GiveawayCommands } from './giveaways.js';
 
 const MONOCHROME_ACCENT = 0x2b2d31;
 const KEY_FORMAT = /^KAITY-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/i;
@@ -87,7 +89,9 @@ export class BotCommandRouter {
   constructor(
     private readonly config: BotConfig,
     private readonly api: BackendApiClient,
-    private readonly hooks: RoleSyncHooks
+    private readonly hooks: RoleSyncHooks,
+    private readonly vault?: BotVault,
+    private readonly giveaways?: GiveawayCommands
   ) {
     this.rateLimiter = new CommandRateLimiter(config.rateLimitMax, config.rateLimitWindowMs);
     this.ticketReview = new TicketReviewHandlers(config, api, hooks);
@@ -149,6 +153,7 @@ export class BotCommandRouter {
   }
 
   async handleButton(interaction: ButtonInteraction): Promise<void> {
+    if (this.giveaways && await this.giveaways.button(interaction)) return;
     if (interaction.customId === PERSISTENT_REDEEM_BUTTON_ID) {
       await interaction.showModal(buildRedeemModal());
       return;
@@ -285,7 +290,7 @@ export class BotCommandRouter {
     }
     if (interaction.customId !== PERSISTENT_REDEEM_MODAL_ID) return;
 
-    if (!this.rateLimiter.consume(interaction.user.id)) {
+    if (!this.rateLimiter.consume(interaction.user.id).allowed) {
       await interaction.reply({ content: 'Rate limit exceeded. Wait a moment before retrying.', ephemeral: true });
       return;
     }
@@ -382,6 +387,13 @@ export class BotCommandRouter {
 
     try {
       switch (interaction.commandName) {
+        case 'giveaway':
+          if (!this.giveaways) { await interaction.reply({ content: 'Giveaways require the encrypted bot vault to be configured by the host.', ephemeral: true }); return; }
+          await this.giveaways.command(interaction, isAdmin);
+          return;
+        case 'keylist':
+          await this.handleKeyList(interaction, isAdmin);
+          return;
         case 'panel':
           await this.handlePanelCommand(interaction, isAdmin);
           return;
@@ -496,6 +508,9 @@ export class BotCommandRouter {
         note,
       });
 
+      if (!res.ok) throw new Error('Key generation failed');
+      this.vault?.remember(res.keys, res.summaries);
+
       await this.hooks.logAudit(`Admin ${interaction.user.id} generated ${res.keys.length} ${planType} key(s)`);
       await interaction.reply({
         content: res.keys.join('\n'),
@@ -553,21 +568,7 @@ export class BotCommandRouter {
     }
 
     if (sub === 'list') {
-      const status = interaction.options.getString('status') ?? undefined;
-      const limit = interaction.options.getInteger('limit') ?? 15;
-      const res = await this.api.listKeys({ status, limit });
-      if (res.licenses.length === 0) {
-        await interaction.reply({ content: 'No licenses matched the filter.', ephemeral: true });
-        return;
-      }
-      const lines = res.licenses.map(
-        (l) => `${l.maskedKey} | ${l.planType} | ${l.status}${l.ownerDiscordId ? ` | <@${l.ownerDiscordId}>` : ''}`
-      );
-      const embed = new EmbedBuilder()
-        .setColor(MONOCHROME_ACCENT)
-        .setTitle(`Licenses (${res.licenses.length})`)
-        .setDescription(lines.join('\n'));
-      await interaction.reply({ embeds: [embed], ephemeral: true });
+      await this.handleKeyList(interaction, isAdmin);
       return;
     }
 
@@ -581,6 +582,16 @@ export class BotCommandRouter {
         ephemeral: true,
       });
     }
+  }
+
+  private async handleKeyList(interaction: ChatInputCommandInteraction, isAdmin: boolean): Promise<void> {
+    if (!isAdmin) return this.denyAdmin(interaction);
+    await interaction.deferReply({ ephemeral: true });
+    const res = await this.api.listKeys({ status: interaction.options.getString('status') ?? undefined, limit: interaction.options.getInteger('limit') ?? 15 });
+    if (!res.ok) throw new Error('License listing unavailable');
+    const lines = res.licenses.map(l => `${this.vault?.data.keys[l.id] ?? `${l.maskedKey} [full key unavailable]`} | ${l.planType} | ${l.status}`);
+    await interaction.editReply({ embeds: [new EmbedBuilder().setColor(MONOCHROME_ACCENT).setTitle(`Licenses (${lines.length})`).setDescription(lines.length ? `\x60\x60\x60\n${lines.join('\n')}\n\x60\x60\x60` : 'No licenses matched the filter.')], allowedMentions: { parse: [] } });
+    await this.hooks.logAudit(`Admin ${interaction.user.id} listed ${res.licenses.length} licenses privately`);
   }
 
   private async handleHwidCommand(interaction: ChatInputCommandInteraction, isAdmin: boolean): Promise<void> {
