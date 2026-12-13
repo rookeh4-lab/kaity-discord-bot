@@ -55,7 +55,7 @@ it('routes only explicitly enrolled QA defaults to the separate QA API and never
   await unavailable.handleCommand(missing.interaction); assert.equal(stableCalls, 2); assert.match(JSON.stringify(missing.replies), /not substituted/);
 });
 
-it('keylist shows encrypted new keys privately, marks legacy keys unavailable and denies non-admins', async () => {
+it('keylist shows encrypted new keys privately, preserves original legacy key identifiers and denies non-admins', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'kaity-keylist-'));
   const vault = new BotVault(join(dir, 'vault.enc'), randomBytes(32).toString('base64'));
   try {
@@ -71,12 +71,12 @@ it('keylist shows encrypted new keys privately, marks legacy keys unavailable an
     await router.handleCommand(admin.interaction);
     assert.equal(admin.replies[0]?.ephemeral, true);
     assert.match(JSON.stringify(admin.replies), /KAITY-ABCD-EFGH-JKLM-NPQR/);
-    assert.match(JSON.stringify(admin.replies), /Unavailable \(legacy key\)/);
+    assert.ok(JSON.stringify(admin.replies).includes(sample.maskedKey));
     const listed = JSON.stringify(admin.replies);
     assert.ok(listed.includes('key | user | status'));
     assert.ok(listed.includes('KAITY-ABCD-EFGH-JKLM-NPQR | RedeemedUser (123456789012345678) | active'));
-    assert.ok(listed.includes('Unavailable (legacy key) | Unredeemed | active'));
-    assert.ok(!listed.includes(sample.maskedKey));
+    assert.ok(listed.includes(sample.maskedKey + ' | Unredeemed | active'));
+    assert.ok(!listed.includes('Unavailable (legacy key)'));
     const denied = createFakeCommandInteraction({ commandName: 'keylist', userId: 'customer', roles: [] });
     await router.handleCommand(denied.interaction);
     assert.ok(!JSON.stringify(denied.replies).includes('KAITY-ABCD'));

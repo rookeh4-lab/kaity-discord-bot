@@ -592,7 +592,7 @@ export class BotCommandRouter {
     if (!res.ok) throw new Error('License listing unavailable');
     const clean = (value: string) => value.replace(/[\r\n\x60|]/g, ' ').slice(0, 100);
     const lines = res.licenses.map(l => {
-      const key = this.vault?.data.keys[l.id] ?? 'Unavailable (legacy key)';
+      const key = this.vault?.data.keys[l.id] ?? l.maskedKey;
       const user = l.ownerDiscordId ? (l.ownerUsername ? clean(l.ownerUsername) + ' (' + l.ownerDiscordId + ')' : l.ownerDiscordId) : 'Unredeemed';
       return key + ' | ' + user + ' | ' + clean(l.status);
     });
