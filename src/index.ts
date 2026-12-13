@@ -1,6 +1,6 @@
 import dns from 'node:dns';
 import { resolve } from 'node:path';
-import { ActivityType, Client, Events, GatewayIntentBits, REST, Routes, TextChannel } from 'discord.js';
+import { ActivityType, Client, Events, GatewayIntentBits, PermissionFlagsBits, REST, Routes, TextChannel } from 'discord.js';
 import { HttpBackendApiClient } from './apiClient.js';
 import { buildSlashCommands } from './commands/definitions.js';
 import { BotCommandRouter, RoleSyncHooks } from './commands/handlers.js';
@@ -72,6 +72,15 @@ async function main() {
       activities: [{ name: 'Kaity Client', type: ActivityType.Watching }],
     });
     console.log(`Kaity Discord Bot connected as ${readyClient.user.tag} (guilds=${readyClient.guilds.cache.size})`);
+    if (config.customerRoleId) {
+      try {
+        const guild = await readyClient.guilds.fetch(config.discordGuildId);
+        const [role, member] = await Promise.all([guild.roles.fetch(config.customerRoleId), guild.members.fetchMe()]);
+        if (!role || role.id === guild.id || role.managed || !member.permissions.has(PermissionFlagsBits.ManageRoles) || member.roles.highest.comparePositionTo(role) <= 0) {
+          console.warn('Customer role assignment unavailable: check role existence, Manage Roles and bot role hierarchy');
+        } else console.log('Customer role assignment ready: ' + role.id);
+      } catch { console.warn('Customer role assignment check failed; verify guild and role configuration'); }
+    }
     try {
       const rest = new REST({ version: '10' }).setToken(config.discordToken);
       if (process.env.SYNC_GLOBAL_COMMANDS === 'true') {

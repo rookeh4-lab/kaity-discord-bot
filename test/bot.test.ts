@@ -61,7 +61,7 @@ it('keylist shows encrypted new keys privately, marks legacy keys unavailable an
   try {
     const api = createMockApi();
     const sample = (await api.getLicenseStatus('owner')).licenses[0]!;
-    api.listKeys = async () => ({ ok: true, licenses: [{ ...sample, id: '1' }, { ...sample, id: 'legacy' }] });
+    api.listKeys = async () => ({ ok: true, licenses: [{ ...sample, id: '1', ownerUsername: 'RedeemedUser', ownerDiscordId: '123456789012345678' }, { ...sample, id: 'legacy', ownerDiscordId: null }] });
     const audits: string[] = [];
     const router = new BotCommandRouter(createConfig(), api, { grantCustomerRole: async () => undefined, revokeCustomerRole: async () => undefined, logAudit: async m => { audits.push(m); } }, vault);
     const generated = createFakeCommandInteraction({ commandName: 'key', subcommand: 'generate', userId: 'admin', roles: ['999999999999999999'], strings: { type: 'lifetime' } });
@@ -71,7 +71,12 @@ it('keylist shows encrypted new keys privately, marks legacy keys unavailable an
     await router.handleCommand(admin.interaction);
     assert.equal(admin.replies[0]?.ephemeral, true);
     assert.match(JSON.stringify(admin.replies), /KAITY-ABCD-EFGH-JKLM-NPQR/);
-    assert.match(JSON.stringify(admin.replies), /full key unavailable/);
+    assert.match(JSON.stringify(admin.replies), /Unavailable \(legacy key\)/);
+    const listed = JSON.stringify(admin.replies);
+    assert.ok(listed.includes('key | user | status'));
+    assert.ok(listed.includes('KAITY-ABCD-EFGH-JKLM-NPQR | RedeemedUser (123456789012345678) | active'));
+    assert.ok(listed.includes('Unavailable (legacy key) | Unredeemed | active'));
+    assert.ok(!listed.includes(sample.maskedKey));
     const denied = createFakeCommandInteraction({ commandName: 'keylist', userId: 'customer', roles: [] });
     await router.handleCommand(denied.interaction);
     assert.ok(!JSON.stringify(denied.replies).includes('KAITY-ABCD'));

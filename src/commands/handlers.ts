@@ -590,8 +590,22 @@ export class BotCommandRouter {
     await interaction.deferReply({ ephemeral: true });
     const res = await this.api.listKeys({ status: interaction.options.getString('status') ?? undefined, limit: interaction.options.getInteger('limit') ?? 15 });
     if (!res.ok) throw new Error('License listing unavailable');
-    const lines = res.licenses.map(l => `${this.vault?.data.keys[l.id] ?? `${l.maskedKey} [full key unavailable]`} | ${l.planType} | ${l.status}`);
-    await interaction.editReply({ embeds: [new EmbedBuilder().setColor(MONOCHROME_ACCENT).setTitle(`Licenses (${lines.length})`).setDescription(lines.length ? `\x60\x60\x60\n${lines.join('\n')}\n\x60\x60\x60` : 'No licenses matched the filter.')], allowedMentions: { parse: [] } });
+    const clean = (value: string) => value.replace(/[\r\n\x60|]/g, ' ').slice(0, 100);
+    const lines = res.licenses.map(l => {
+      const key = this.vault?.data.keys[l.id] ?? 'Unavailable (legacy key)';
+      const user = l.ownerDiscordId ? (l.ownerUsername ? clean(l.ownerUsername) + ' (' + l.ownerDiscordId + ')' : l.ownerDiscordId) : 'Unredeemed';
+      return key + ' | ' + user + ' | ' + clean(l.status);
+    });
+    const pages: string[] = []; let page = 'key | user | status';
+    for (const line of lines) {
+      if (page.length + line.length + 1 > 3900) { pages.push(page); page = 'key | user | status'; }
+      page += '\n' + line;
+    }
+    if (lines.length) pages.push(page);
+    const embeds = (pages.length ? pages : ['No licenses matched the filter.']).map((text, i) => new EmbedBuilder()
+      .setColor(MONOCHROME_ACCENT).setTitle('Licenses (' + lines.length + ')' + (pages.length > 1 ? ' — ' + (i + 1) + '/' + pages.length : ''))
+      .setDescription(lines.length ? '\x60\x60\x60\n' + text + '\n\x60\x60\x60' : text));
+    await interaction.editReply({ embeds, allowedMentions: { parse: [] } });
     await this.hooks.logAudit(`Admin ${interaction.user.id} listed ${res.licenses.length} licenses privately`);
   }
 
