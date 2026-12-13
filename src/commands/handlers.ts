@@ -593,8 +593,8 @@ export class BotCommandRouter {
     const clean = (value: string) => value.replace(/[\r\n\x60|]/g, ' ').slice(0, 100);
     const lines = res.licenses.map(l => {
       const key = this.vault?.data.keys[l.id] ?? l.maskedKey;
-      const user = l.ownerDiscordId ? (l.ownerUsername ? clean(l.ownerUsername) + ' (' + l.ownerDiscordId + ')' : l.ownerDiscordId) : 'Unredeemed';
-      return key + ' | ' + user + ' | ' + clean(l.status);
+      const user = l.ownerDiscordId ? '<@' + l.ownerDiscordId + '>' : 'Unredeemed';
+      return '\x60' + key + '\x60 | ' + user + ' | ' + clean(l.status);
     });
     const pages: string[] = []; let page = 'key | user | status';
     for (const line of lines) {
@@ -604,7 +604,7 @@ export class BotCommandRouter {
     if (lines.length) pages.push(page);
     const embeds = (pages.length ? pages : ['No licenses matched the filter.']).map((text, i) => new EmbedBuilder()
       .setColor(MONOCHROME_ACCENT).setTitle('Licenses (' + lines.length + ')' + (pages.length > 1 ? ' — ' + (i + 1) + '/' + pages.length : ''))
-      .setDescription(lines.length ? '\x60\x60\x60\n' + text + '\n\x60\x60\x60' : text));
+      .setDescription(text));
     await interaction.editReply({ embeds, allowedMentions: { parse: [] } });
     await this.hooks.logAudit(`Admin ${interaction.user.id} listed ${res.licenses.length} licenses privately`);
   }

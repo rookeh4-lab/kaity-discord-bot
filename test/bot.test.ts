@@ -74,9 +74,12 @@ it('keylist shows encrypted new keys privately, preserves original legacy key id
     assert.ok(JSON.stringify(admin.replies).includes(sample.maskedKey));
     const listed = JSON.stringify(admin.replies);
     assert.ok(listed.includes('key | user | status'));
-    assert.ok(listed.includes('KAITY-ABCD-EFGH-JKLM-NPQR | RedeemedUser (123456789012345678) | active'));
-    assert.ok(listed.includes(sample.maskedKey + ' | Unredeemed | active'));
+    assert.ok(listed.includes('`KAITY-ABCD-EFGH-JKLM-NPQR` | <@123456789012345678> | active'));
+    assert.ok(listed.includes(sample.maskedKey + '` | Unredeemed | active'));
     assert.ok(!listed.includes('Unavailable (legacy key)'));
+    assert.ok(!listed.includes('```'));
+    assert.ok(listed.includes('allowedMentions'));
+    assert.ok(listed.includes('\"parse\":[]'));
     const denied = createFakeCommandInteraction({ commandName: 'keylist', userId: 'customer', roles: [] });
     await router.handleCommand(denied.interaction);
     assert.ok(!JSON.stringify(denied.replies).includes('KAITY-ABCD'));
