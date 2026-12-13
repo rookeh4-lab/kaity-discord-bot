@@ -9,26 +9,45 @@ export interface Giveaway {
 }
 interface VaultData { version: 1; keys: Record<string, string>; giveaways: Record<string, Giveaway> }
 
+// A PID alone is reused across container restarts. Bind Linux locks to the
+// kernel boot and process start time without weakening the live-writer check.
+function processOwner(pid: number): string | undefined {
+  if (process.platform !== 'linux') return undefined;
+  const boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+  const start = stat.slice(stat.lastIndexOf(') ') + 2).split(' ')[19];
+  if (!boot || !/^\d+$/.test(start ?? '')) throw new Error('Cannot verify vault owner');
+  return boot + ':' + start;
+}
+
 /** One writer per persistent volume. No plaintext keys are ever written to disk. */
 export class BotVault {
   readonly data: VaultData;
   private readonly key: Buffer;
   private readonly lockPath: string;
+  private readonly lockContents: string;
   constructor(private readonly path: string, encodedKey: string) {
     this.key = Buffer.from(encodedKey, 'base64');
     if (this.key.length !== 32 || this.key.toString('base64') !== encodedKey) throw new Error('BOT_VAULT_KEY must be a canonical base64 32-byte key');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.lockPath = path + '.lock';
     if (existsSync(this.lockPath)) {
-      const pid = Number(readFileSync(this.lockPath, 'utf8'));
+      const contents = readFileSync(this.lockPath, 'utf8');
+      const previous = contents.trim().startsWith('{') ? JSON.parse(contents) : { pid: Number(contents) };
+      const pid = previous.pid;
       if (!Number.isSafeInteger(pid) || pid < 1) throw new Error('Invalid vault lock; inspect it before restarting');
       let alive = true;
       try { process.kill(pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') alive = false; }
+      if (alive && previous.owner && process.platform === 'linux') {
+        try { alive = processOwner(pid) === previous.owner; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') alive = false; }
+      }
       if (alive) throw new Error('Bot vault already in use');
       unlinkSync(this.lockPath);
     }
+    this.lockContents = JSON.stringify({ pid: process.pid, owner: processOwner(process.pid), nonce: randomBytes(16).toString('hex') });
     const lock = openSync(this.lockPath, 'wx', 0o600);
-    writeFileSync(lock, String(process.pid)); closeSync(lock);
+    try { writeFileSync(lock, this.lockContents); fsyncSync(lock); } finally { closeSync(lock); }
     try {
       if (existsSync(path)) {
         const envelope = JSON.parse(readFileSync(path, 'utf8'));
@@ -60,5 +79,5 @@ export class BotVault {
     summaries.forEach((summary, i) => { this.data.keys[summary.id] = keys[i]!; });
     this.save();
   }
-  close(): void { if (existsSync(this.lockPath)) unlinkSync(this.lockPath); }
+  close(): void { if (existsSync(this.lockPath) && readFileSync(this.lockPath, 'utf8') === this.lockContents) unlinkSync(this.lockPath); }
 }

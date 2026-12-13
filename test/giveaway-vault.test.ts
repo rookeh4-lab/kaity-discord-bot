@@ -30,6 +30,32 @@ test('vault encrypts keys, survives restart, rejects duplicate writers, wrong ke
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('vault close cannot remove a replacement writer lock', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kaity-lock-owner-'));
+  try {
+    const file = join(dir, 'vault.enc'); const key = randomBytes(32).toString('base64');
+    const vault = new BotVault(file, key);
+    const replacement = JSON.stringify({ pid: process.pid, nonce: 'another-owner' });
+    writeFileSync(file + '.lock', replacement);
+    vault.close();
+    assert.equal(readFileSync(file + '.lock', 'utf8'), replacement);
+    assert.throws(() => new BotVault(file, key), /already in use/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Linux vault recovers a reused PID from another process lifetime', { skip: process.platform !== 'linux' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kaity-reused-pid-'));
+  try {
+    const file = join(dir, 'vault.enc'); const key = randomBytes(32).toString('base64');
+    const original = new BotVault(file, key); original.remember(['test-key'], [{ id: 'kept' }]); original.close();
+    writeFileSync(file + '.lock', JSON.stringify({ pid: process.pid, owner: 'previous-boot:0' }));
+    const recovered = new BotVault(file, key);
+    assert.equal(recovered.data.keys.kept, 'test-key');
+    assert.throws(() => new BotVault(file, key), /already in use/);
+    recovered.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('giveaway draws once across restarts and recovers an ambiguous successful redemption', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'kaity-giveaway-'));
   const path = join(dir, 'vault.enc'); const key = randomBytes(32).toString('base64');
