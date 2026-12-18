@@ -25,6 +25,10 @@ export class CommunityPanels {
     if (member.user.bot || member.guild.id !== this.guildId || !this.env.DISCORD_WELCOME_CHANNEL_ID) return;
     const channel = await member.guild.channels.fetch(this.env.DISCORD_WELCOME_CHANNEL_ID);
     if (channel?.type !== ChannelType.GuildText) return;
+    await channel.send({ embeds: [this.welcomeEmbed(member.id, member.user.displayAvatarURL(), member.guild.memberCount)], allowedMentions: noMentions });
+  }
+
+  private welcomeEmbed(memberId: string, avatar: string, memberCount: number) {
     const supportId = this.env.DISCORD_SUPPORT_PANEL_CHANNEL_ID?.trim();
     const dashboard = this.env.DISTRIBUTION_DASHBOARD_URL?.trim();
     const links = [
@@ -33,13 +37,23 @@ export class CommunityPanels {
     ].filter(Boolean);
     const embed = new EmbedBuilder().setColor(accent)
       .setTitle('Welcome to Kaity')
-      .setDescription(`Hey <@${member.id}>, glad you’re here. You’re member **#${member.guild.memberCount.toLocaleString('en-US')}**.`)
-      .setThumbnail(member.user.displayAvatarURL());
+      .setDescription(`Hey <@${memberId}>, glad you’re here. Kaity has **${memberCount.toLocaleString('en-US')}** members.`)
+      .setThumbnail(avatar);
     if (links.length) embed.addFields({ name: 'Get started', value: links.join('\n') });
-    await channel.send({ embeds: [embed], allowedMentions: noMentions });
+    return embed;
   }
 
   async handle(interaction: Interaction) {
+    if (interaction.isChatInputCommand() && interaction.commandName === 'welcome') {
+      if (!interaction.guild || interaction.guild.id !== this.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        await interaction.reply({ content: 'Manage Server permission is required in the welcome server.', flags: MessageFlags.Ephemeral });
+        return true;
+      }
+      const member = interaction.options.getUser('member') ?? interaction.user;
+      await interaction.reply({ embeds: [this.welcomeEmbed(member.id, member.displayAvatarURL(), interaction.guild.memberCount)],
+        allowedMentions: noMentions, flags: MessageFlags.Ephemeral });
+      return true;
+    }
     if (interaction.isChatInputCommand() && interaction.commandName === botInviteCommand.name) {
       const invite = interaction.client.generateInvite({
         scopes: [OAuth2Scopes.Bot, OAuth2Scopes.ApplicationsCommands],

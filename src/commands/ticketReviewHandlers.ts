@@ -11,17 +11,21 @@ import {
   ModalSubmitInteraction,
   OverwriteResolvable,
   PermissionFlagsBits,
+  StringSelectMenuBuilder,
+  type StringSelectMenuInteraction,
   TextChannel,
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
 import { BackendApiClient } from '../apiClient.js';
+import { fileURLToPath } from 'node:url';
 import { BotConfig } from '../config.js';
 import type { RoleSyncHooks } from './handlers.js';
 
 const MONOCHROME_ACCENT = 0x2b2d31;
 
 export const TICKET_OPEN_PREFIX = 'kaity:ticket_open:';
+const TICKET_CATEGORY_MENU = 'kaity:ticket_category';
 export const TICKET_MODAL_PREFIX = 'kaity:ticket_modal:';
 export const TICKET_CLAIM_BUTTON_ID = 'kaity:ticket_claim';
 export const TICKET_CLOSE_BUTTON_ID = 'kaity:ticket_close';
@@ -29,10 +33,16 @@ export const TICKET_CLOSE_BUTTON_ID = 'kaity:ticket_close';
 export const REVIEW_OPEN_BUTTON_ID = 'kaity:review_open';
 export const REVIEW_MODAL_ID = 'kaity:review_modal';
 
-type TicketCategory = 'support' | 'hwid' | 'billing';
+type TicketCategory = 'support' | 'client' | 'hwid' | 'billing';
+const ticketCategories = {
+  support: { label: 'General Support', description: 'Questions, feedback, or community help' },
+  billing: { label: 'Billing Support', description: 'Payments, renewals, or order questions' },
+  client: { label: 'Client Issues', description: 'Installation, crashes, or bug reports' },
+  hwid: { label: 'License Support', description: 'License keys, device resets, or activation' },
+};
 
 function normalizeTicketCategory(raw: string): TicketCategory {
-  if (raw === 'hwid' || raw === 'billing') return raw;
+  if (raw === 'hwid' || raw === 'billing' || raw === 'client') return raw;
   return 'support';
 }
 
@@ -47,27 +57,19 @@ function renderStars(rating: number): string {
 }
 
 export function buildTicketPanelPayload() {
+  const banner = new AttachmentBuilder(fileURLToPath(new URL('../../assets/support-banner.png', import.meta.url)), { name: 'support-banner.png' });
   const embed = new EmbedBuilder()
-    .setColor(MONOCHROME_ACCENT)
-    .setTitle('Kaity — Support Desk')
-    .setDescription(
-      [
-        'Need assistance? Choose a category below to open a private ticket with staff.',
-        '',
-        '• **General Support**: Client setup, settings, or gameplay questions',
-        '• **HWID & Activation**: Device resets, activation errors, or downloads',
-        '• **Billing**: License keys, renewals, or account upgrades',
-      ].join('\n')
-    )
-    .setFooter({ text: 'KAITY CLIENT • SUPPORT DESK' });
+    .setColor(0xa78bfa)
+    .setTitle('Kaity Client Support Center')
+    .setDescription('Choose a category to open a private ticket with staff. Keep passwords and full license keys out of your ticket.')
+    .addFields(Object.values(ticketCategories).map(category => ({ name: category.label, value: category.description })));
 
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`${TICKET_OPEN_PREFIX}support`).setLabel('General Support').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(`${TICKET_OPEN_PREFIX}hwid`).setLabel('HWID & Activation').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(`${TICKET_OPEN_PREFIX}billing`).setLabel('Billing').setStyle(ButtonStyle.Secondary)
+  const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder().setCustomId(TICKET_CATEGORY_MENU).setPlaceholder('Select a support category')
+      .addOptions(Object.entries(ticketCategories).map(([value, category]) => ({ value, ...category }))),
   );
 
-  return { embeds: [embed], components: [row] };
+  return { embeds: [new EmbedBuilder().setColor(0xa78bfa).setImage('attachment://support-banner.png'), embed], components: [row], files: [banner] };
 }
 
 export function buildTicketModal(category: TicketCategory): ModalBuilder {
@@ -91,7 +93,7 @@ export function buildTicketModal(category: TicketCategory): ModalBuilder {
 
   return new ModalBuilder()
     .setCustomId(`${TICKET_MODAL_PREFIX}${category}`)
-    .setTitle(`Open ${category.toUpperCase()} Ticket`)
+    .setTitle(`Open ${ticketCategories[category].label} Ticket`)
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(subjectInput),
       new ActionRowBuilder<TextInputBuilder>().addComponents(descInput)
@@ -163,6 +165,10 @@ export function buildReviewModal(): ModalBuilder {
 }
 
 export class TicketReviewHandlers {
+  async handleCategoryMenu(interaction: StringSelectMenuInteraction) {
+    if (interaction.customId !== TICKET_CATEGORY_MENU) return;
+    await interaction.showModal(buildTicketModal(normalizeTicketCategory(interaction.values[0] ?? 'support')));
+  }
   constructor(
     private readonly config: BotConfig,
     private readonly api: BackendApiClient,
@@ -455,7 +461,7 @@ export class TicketReviewHandlers {
       ],
     });
 
-    const staffRoles = new Set(this.config.adminRoleIds);
+    const staffRoles = new Set(guildId === this.config.discordGuildId ? this.config.adminRoleIds : []);
     if (settings.ticketSupportRoleId) staffRoles.add(settings.ticketSupportRoleId);
     for (const roleId of staffRoles) {
       overwrites.push({
@@ -483,17 +489,17 @@ export class TicketReviewHandlers {
       channelId: createdChannel.id,
       creatorDiscordId: interaction.user.id,
       creatorUsername: interaction.user.username,
-      category,
-      subject,
+      category: category === 'client' ? 'support' : category,
+      subject: category === 'client' ? `[Client] ${subject}`.slice(0, 100) : subject,
       description,
     });
 
     const welcome = new EmbedBuilder()
       .setColor(MONOCHROME_ACCENT)
-      .setTitle(`Ticket #${String(saved.ticket?.ticketNumber ?? ticketNum).padStart(4, '0')} — ${category.toUpperCase()}`)
+      .setTitle(`Ticket #${String(saved.ticket?.ticketNumber ?? ticketNum).padStart(4, '0')} — ${ticketCategories[category].label}`)
       .addFields(
         { name: 'Author', value: `<@${interaction.user.id}> (${interaction.user.username})`, inline: true },
-        { name: 'Category', value: category.toUpperCase(), inline: true },
+        { name: 'Category', value: ticketCategories[category].label, inline: true },
         { name: 'Status', value: 'Open', inline: true },
         { name: 'Subject', value: subject, inline: false },
         { name: 'Details', value: description, inline: false }

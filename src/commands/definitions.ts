@@ -1,4 +1,4 @@
-import { ChannelType, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { botInviteCommand, staffApplicationsCommand } from './community.js';
 
 export function buildSlashCommands() {
@@ -263,11 +263,6 @@ export function buildSlashCommands() {
     .setDescription('[Admin] Kaity Client backend and distribution status')
     .addSubcommand((sub) => sub.setName('status').setDescription('[Admin] View backend, database, and distribution status'));
 
-  const downloadCmd = new SlashCommandBuilder()
-    .setName('download')
-    .setDescription('Download your personalized Kaity Client JAR')
-    .addStringOption(opt=>opt.setName('channel').setDescription('Stable by default; QA requires explicit enrollment').addChoices({name:'Stable',value:'stable'},{name:'QA (enrolled testers only)',value:'qa'}));
-
   const licenseCmd = new SlashCommandBuilder()
     .setName('license')
     .setDescription('View your Kaity Client license status and device registration');
@@ -281,6 +276,9 @@ export function buildSlashCommands() {
     .setDescription('View customer commands and installation instructions');
 
   return [
+    new SlashCommandBuilder().setName('welcome').setDescription('Preview the welcome message privately')
+      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+      .addUserOption(option => option.setName('member').setDescription('Member shown in the preview')),
     botInviteCommand,
     staffApplicationsCommand,
     new SlashCommandBuilder().setName('keylist').setDescription('[Admin] Privately list keys; older keys may be unavailable')
@@ -299,7 +297,6 @@ export function buildSlashCommands() {
     reviewCmd,
     releaseCmd,
     clientCmd,
-    downloadCmd,
     licenseCmd,
     statsCmd,
     helpCmd,

@@ -2,6 +2,7 @@ export interface BotConfig {
   discordToken: string;
   discordClientId: string;
   discordGuildId: string;
+  communityGuildId?: string;
   backendBaseUrl: string;
   botServiceToken: string;
   adminRoleIds: Set<string>;
@@ -49,6 +50,7 @@ export function loadBotConfig(env: NodeJS.ProcessEnv = process.env): BotConfig {
     discordToken: requireEnv(env, 'DISCORD_BOT_TOKEN'),
     discordClientId: clientId,
     discordGuildId: requireEnv(env, 'DISCORD_GUILD_ID'),
+    communityGuildId: env.DISCORD_COMMUNITY_GUILD_ID?.trim(),
     backendBaseUrl: backendUrl.replace(/\/+$/, ''),
     botServiceToken: requireEnv(env, 'BOT_SERVICE_TOKEN'),
     adminRoleIds,

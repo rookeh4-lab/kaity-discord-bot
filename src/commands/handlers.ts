@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  PermissionFlagsBits,
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
@@ -98,6 +99,28 @@ export class BotCommandRouter {
     this.ticketReview = new TicketReviewHandlers(config, api, hooks);
   }
 
+  handleTicketCategoryMenu(interaction: import('discord.js').StringSelectMenuInteraction) {
+    return this.ticketReview.handleCategoryMenu(interaction);
+  }
+
+  private async hasAdminAccess(interaction: ButtonInteraction | ChatInputCommandInteraction, communityModeration = false) {
+    if (!this.config.communityGuildId || interaction.guildId !== this.config.communityGuildId || interaction.guildId === this.config.discordGuildId) {
+      return isAuthorizedAdmin(extractMemberContext(interaction), this.config);
+    }
+    if (communityModeration) return interaction.user.id === interaction.guild?.ownerId;
+    try {
+      const guild = await interaction.client.guilds.fetch(this.config.discordGuildId);
+      const member = await guild.members.fetch({ user: interaction.user.id, force: true });
+      return isAuthorizedAdmin({
+        userId: member.id,
+        roleIds: [...member.roles.cache.keys()],
+        hasAdminPermission: member.permissions.has(PermissionFlagsBits.Administrator),
+      }, this.config);
+    } catch {
+      return false;
+    }
+  }
+
   private createConfirmation(
     actorDiscordId: string,
     action: PendingConfirmation['action'],
@@ -160,9 +183,7 @@ export class BotCommandRouter {
       return;
     }
 
-    const memberCtx = extractMemberContext(interaction);
-    const isAdmin = isAuthorizedAdmin(memberCtx, this.config);
-    if (await this.ticketReview.handleButton(interaction, isAdmin)) {
+    if (await this.ticketReview.handleButton(interaction, interaction.customId.startsWith('kaity:ticket_') && await this.hasAdminAccess(interaction, true))) {
       return;
     }
 
@@ -181,6 +202,12 @@ export class BotCommandRouter {
       return;
     }
 
+    if (prefix === 'kaity_confirm' && pending.action !== 'hwid_reset_self' &&
+        this.config.communityGuildId && interaction.guildId === this.config.communityGuildId && interaction.guildId !== this.config.discordGuildId &&
+        !await this.hasAdminAccess(interaction)) {
+      await interaction.reply({ content: 'Your licensing staff access could not be verified.', ephemeral: true });
+      return;
+    }
     this.pendingConfirmations.delete(id);
     if (prefix === 'kaity_cancel') {
       await interaction.update({ content: 'Action cancelled.', components: [] });
@@ -345,7 +372,7 @@ export class BotCommandRouter {
             '',
             'Getting started:',
             '',
-            '1. Use /download to receive your personalized Kaity Client.',
+            '1. Open the [Kaity customer dashboard](https://kaity-client-preview.vercel.app/dashboard.html).',
             '2. Place the downloaded JAR inside your Minecraft mods folder.',
             '3. Launch Minecraft using the supported Fabric version.',
             '4. Your device will be registered automatically.',
@@ -383,8 +410,10 @@ export class BotCommandRouter {
       return;
     }
 
-    const memberCtx = extractMemberContext(interaction);
-    const isAdmin = isAuthorizedAdmin(memberCtx, this.config);
+    const subcommand = ['panel', 'review'].includes(interaction.commandName) ? interaction.options.getSubcommand() : null;
+    const communityModeration = interaction.commandName === 'ticket' ||
+      (interaction.commandName === 'panel' && ['ticket', 'review'].includes(subcommand ?? ''));
+    const isAdmin = await this.hasAdminAccess(interaction, communityModeration);
 
     try {
       switch (interaction.commandName) {
@@ -652,7 +681,7 @@ export class BotCommandRouter {
 
       const row = this.createConfirmation(interaction.user.id, 'hwid_reset_self', { reason });
       await interaction.reply({
-        content: 'Confirm resetting your registered device? Existing sessions will be revoked and you will need to run /download and launch on your new device.',
+        content: 'Confirm resetting your registered device? Existing sessions will be revoked and you can prepare your new device in the Kaity customer dashboard.',
         components: [row],
         ephemeral: true,
       });
@@ -925,10 +954,10 @@ export class BotCommandRouter {
 
   private async handleHelpCommand(interaction: ChatInputCommandInteraction, isAdmin: boolean): Promise<void> {
     const customerLines = [
-      'Activation workflow: Click Redeem Key in the license panel -> /download -> place in mods folder -> launch -> press Right Shift.',
+      'Activation workflow: Open the Kaity customer dashboard to redeem your key and manage your device.',
       '',
       'Customer Commands:',
-      '/download - Download your personalized Kaity Client JAR',
+      'Customer dashboard - https://kaity-client-preview.vercel.app/dashboard.html',
       '/license - View your license status, expiration, and device registration',
       '/hwid status - Check whether your device is registered',
       '/hwid reset - Reset your registered device (subject to cooldown)',
