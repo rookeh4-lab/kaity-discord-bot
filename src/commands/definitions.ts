@@ -1,4 +1,5 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
+import { botInviteCommand, staffApplicationsCommand } from './community.js';
 
 export function buildSlashCommands() {
   const keyCmd = new SlashCommandBuilder()
@@ -280,6 +281,8 @@ export function buildSlashCommands() {
     .setDescription('View customer commands and installation instructions');
 
   return [
+    botInviteCommand,
+    staffApplicationsCommand,
     new SlashCommandBuilder().setName('keylist').setDescription('[Admin] Privately list keys; older keys may be unavailable')
       .addStringOption(o => o.setName('status').setDescription('License status filter').addChoices(...['unused', 'active', 'expired', 'revoked', 'suspended'].map(value => ({ name: value, value }))))
       .addIntegerOption(o => o.setName('limit').setDescription('Maximum results').setMinValue(1).setMaxValue(25)),

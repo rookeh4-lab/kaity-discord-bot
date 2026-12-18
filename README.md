@@ -65,3 +65,11 @@ CI runs these checks on pushes and pull requests. Unit tests cover permissions, 
 `/download` uses stable for customers. An explicitly enrolled tester can request `channel: QA`; operators may set `DISCORD_QA_DEFAULT_USER_IDS` to route that tester's plain `/download` to QA. The QA server independently verifies enrollment and the existing license. Missing QA credentials never fall back silently to stable.
 
 Configure `QA_BACKEND_BASE_URL` to the separate `kaity-api-qa` function and `QA_BOT_SERVICE_TOKEN` to its scoped, time-limited operator credential in the hosting secret environment. Configure both together. Keep the production backend/token unchanged. Expired QA credentials require deliberate renewal. QA cards are labelled as awaiting Minecraft acceptance; this routing does not approve a stable release.
+## Community panels
+
+`/bot-invite` returns the current Kaity app's server install link in a private reply.
+Set `DISCORD_GUILD_ID` to the server this instance should manage.
+
+- Set `DISCORD_WELCOME_CHANNEL_ID` and enable **Server Members Intent** in the Discord Developer Portal for the welcome embed. Optionally set `DISCORD_SUPPORT_PANEL_CHANNEL_ID` and the HTTPS `DISTRIBUTION_DASHBOARD_URL` to include links.
+- Set `DISCORD_STAFF_APPLICATION_CHANNEL_ID` to a text channel hidden from `@everyone` and visible only to staff and the bot. Run `/staff-application` in the public application channel using an account with Manage Server.
+- Use `/panel ticket` and `/panel review` in the target channels for the existing support and review panels.

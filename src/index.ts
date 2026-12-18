@@ -7,17 +7,26 @@ import { BotCommandRouter, RoleSyncHooks } from './commands/handlers.js';
 import { loadBotConfig } from './config.js';
 import { BotVault } from './vault.js';
 import { GiveawayCommands } from './commands/giveaways.js';
+import { CommunityPanels } from './commands/community.js';
 
 dns.setDefaultResultOrder('ipv4first');
 
 async function main() {
+  try {
+    process.loadEnvFile('.env.community');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
   const config = loadBotConfig(process.env);
   const api = new HttpBackendApiClient(config.backendBaseUrl, config.botServiceToken);
+  const communityGuildId = process.env.DISCORD_COMMUNITY_GUILD_ID?.trim() || config.discordGuildId;
+  const community = new CommunityPanels(communityGuildId, process.env);
+  const communityCommands = new Set(['bot-invite', 'staff-application', 'panel', 'ticket', 'review', 'download', 'license']);
   const vault = config.vaultKey ? new BotVault(resolve(config.vaultPath ?? 'data/bot-vault.enc'), config.vaultKey) : undefined;
   if (!vault) console.warn('Encrypted vault disabled: full key recovery and giveaways require BOT_VAULT_KEY and persistent storage');
 
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds],
+    intents: [GatewayIntentBits.Guilds, ...(process.env.DISCORD_WELCOME_CHANNEL_ID ? [GatewayIntentBits.GuildMembers] : [])],
     presence: {
       status: 'online',
       activities: [{ name: 'Kaity Client', type: ActivityType.Watching }],
@@ -95,6 +104,18 @@ async function main() {
         });
         console.log(`Synced slash commands to guild ${config.discordGuildId}`);
       }
+      if (communityGuildId !== config.discordGuildId) {
+        const commands = buildSlashCommands()
+          .filter(command => communityCommands.has(command.name))
+          .map(command => ({
+            ...command,
+            options: command.options?.filter(option =>
+              (command.name !== 'panel' || option.name === 'ticket' || option.name === 'review') &&
+              (command.name !== 'review' || option.name !== 'delete')),
+          }));
+        await rest.put(Routes.applicationGuildCommands(config.discordClientId, communityGuildId), { body: commands });
+        console.log(`Synced community slash commands to guild ${communityGuildId} (${commands.length})`);
+      }
     } catch (err) {
       console.error('Failed to sync guild slash commands:', err instanceof Error ? err.message : err);
     }
@@ -116,8 +137,20 @@ async function main() {
     console.error('Unhandled bot promise rejection:', err instanceof Error ? err.message : err);
   });
 
+  client.on(Events.GuildMemberAdd, (member) => {
+    void community.welcome(member).catch(() => console.warn('Could not send welcome message'));
+  });
+
   client.on(Events.InteractionCreate, async (interaction) => {
     try {
+      if (await community.handle(interaction)) return;
+      if (interaction.guildId === communityGuildId && communityGuildId !== config.discordGuildId) {
+        if (interaction.isChatInputCommand() && (!communityCommands.has(interaction.commandName) ||
+          (interaction.commandName === 'panel' && !['ticket', 'review'].includes(interaction.options.getSubcommand(false) ?? '')) ||
+          (interaction.commandName === 'review' && interaction.options.getSubcommand(false) === 'delete'))) return;
+        if ((interaction.isButton() || interaction.isModalSubmit()) &&
+          !/^kaity:(?:ticket|review)_/.test(interaction.customId)) return;
+      }
       if (interaction.isChatInputCommand()) {
         console.log(`[Command] /${interaction.commandName} by ${interaction.user.username} (${interaction.user.id})`);
         await router.handleCommand(interaction);
