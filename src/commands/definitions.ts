@@ -1,5 +1,6 @@
 import { ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { botInviteCommand, staffApplicationsCommand } from './community.js';
+import { autoreplyCommand } from '../autoreply/discord.js';
 
 export function buildSlashCommands() {
   const keyCmd = new SlashCommandBuilder()
@@ -288,6 +289,7 @@ export function buildSlashCommands() {
     .setDescription('View customer commands and installation instructions');
 
   return [
+    autoreplyCommand,
     new SlashCommandBuilder().setName('welcome').setDescription('Preview the welcome message privately')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
       .addUserOption(option => option.setName('member').setDescription('Member shown in the preview')),

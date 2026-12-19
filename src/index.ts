@@ -8,6 +8,9 @@ import { loadBotConfig } from './config.js';
 import { BotVault } from './vault.js';
 import { GiveawayCommands } from './commands/giveaways.js';
 import { CommunityPanels } from './commands/community.js';
+import { AutoReplies } from './autoreply/discord.js';
+import { ReplyStore } from './autoreply/store.js';
+import { hasMessageContentIntent } from './autoreply/intent.js';
 
 dns.setDefaultResultOrder('ipv4first');
 
@@ -18,6 +21,18 @@ async function main() {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
   const config = loadBotConfig(process.env);
+  let autoreplies: AutoReplies | undefined;
+  const replyPath = process.env.AUTOREPLY_CONFIG_PATH?.trim();
+  let autoreplyUnavailable = 'Automatic replies are not configured on this bot.';
+  if (replyPath) {
+    if (await hasMessageContentIntent(config.discordToken, config.discordClientId)) {
+      try { autoreplies = new AutoReplies(config, new ReplyStore(resolve(replyPath))); }
+      catch { console.warn('[Autoreply] Configuration could not be loaded. Automatic replies are inactive.'); }
+    } else {
+      autoreplyUnavailable = 'Message Content Intent could not be verified. Enable it for this Discord application, then restart the bot.';
+      console.warn('[Autoreply] Message Content Intent unavailable. Starting the existing bot without message monitoring.');
+    }
+  }
   const api = new HttpBackendApiClient(config.backendBaseUrl, config.botServiceToken);
   const communityGuildId = config.communityGuildId || config.discordGuildId;
   const community = new CommunityPanels(communityGuildId, process.env);
@@ -26,6 +41,7 @@ async function main() {
 
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, ...(process.env.DISCORD_WELCOME_CHANNEL_ID ? [GatewayIntentBits.GuildMembers] : []),
+      ...(autoreplies ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
       ...(process.env.DISCORD_VERIFY_ROLE_ID ? [GatewayIntentBits.GuildMessageReactions] : [])],
     partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
     presence: {
@@ -156,6 +172,11 @@ async function main() {
 
   client.on(Events.InteractionCreate, async (interaction) => {
     try {
+      if (interaction.isChatInputCommand() && interaction.commandName === 'autoreply') {
+        if (autoreplies) await autoreplies.command(interaction);
+        else await interaction.reply({ content: autoreplyUnavailable, ephemeral: true });
+        return;
+      }
       if (await community.handle(interaction)) return;
       if (interaction.isStringSelectMenu()) {
         if (interaction.guildId === config.discordGuildId || interaction.guildId === communityGuildId) {
@@ -176,6 +197,11 @@ async function main() {
     } catch (err) {
       console.error('Unhandled interaction error:', err instanceof Error ? err.stack || err.message : err);
     }
+  });
+
+  client.on(Events.MessageCreate, message => {
+    try { autoreplies?.onMessage(message); }
+    catch { console.warn('[Autoreply] Could not process a message.'); }
   });
 
   // Periodically sync expired licenses and revoke customer roles
@@ -202,6 +228,7 @@ async function main() {
     clearInterval(giveawayTimer);
     client.destroy();
     vault?.close();
+    autoreplies?.close();
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown());
