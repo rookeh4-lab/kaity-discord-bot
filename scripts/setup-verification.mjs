@@ -1,4 +1,5 @@
 import { appendFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { ChannelType, PermissionFlagsBits, REST, Routes } from 'discord.js';
 
 process.loadEnvFile('.env.community');
@@ -15,7 +16,25 @@ const [channels, roles] = await Promise.all([
 let channel = channels.find(item => item.type === ChannelType.GuildText && item.name === 'verify');
 let role = roles.find(item => item.id === process.env.DISCORD_VERIFY_ROLE_ID);
 
-if (process.argv.includes('--gate')) {
+if (process.argv.includes('--banner')) {
+  const channelId = process.env.DISCORD_SUPPORT_PANEL_CHANNEL_ID;
+  const supportChannel = channels.find(item => item.id === channelId && item.type === ChannelType.GuildText);
+  if (!supportChannel) throw Error('Missing community support channel');
+  const bot = await api.get(Routes.user());
+  const messages = await api.get(Routes.channelMessages(channelId), { query: new URLSearchParams({ limit: '50' }) });
+  const panel = messages.find(message => message.author.id === bot.id &&
+    message.components?.some(row => row.components.some(item => item.custom_id === 'kaity:ticket_category')));
+  if (!panel) throw Error('Missing the existing support panel');
+  const file = await readFile(new URL('../assets/support-banner.png', import.meta.url));
+  const embeds = panel.embeds.map((embed, index) => index === 0
+    ? { color: embed.color, image: { url: 'attachment://support-banner.png' } }
+    : { title: embed.title, color: embed.color, description: embed.description, fields: embed.fields });
+  const updated = await api.patch(Routes.channelMessage(channelId, panel.id), {
+    body: { embeds, attachments: [{ id: 0, filename: 'support-banner.png' }] },
+    files: [{ data: file, name: 'support-banner.png', contentType: 'image/png' }],
+  });
+  console.log('SUPPORT_BANNER', updated.id, Boolean(updated.embeds[0]?.image?.url));
+} else if (process.argv.includes('--gate')) {
   if (!channel || !role || !process.env.DISCORD_VERIFY_MESSAGE_ID) throw Error('Set up the panel and start the bot before gating channels');
   const bot = await api.get(Routes.user());
   const panel = await api.get(Routes.channelMessage(channel.id, process.env.DISCORD_VERIFY_MESSAGE_ID));
