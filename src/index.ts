@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { ActivityType, Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits, REST, Routes, TextChannel } from 'discord.js';
 import { HttpBackendApiClient } from './apiClient.js';
 import { buildSlashCommands } from './commands/definitions.js';
-import { BotCommandRouter, RoleSyncHooks } from './commands/handlers.js';
+import { BotCommandRouter, RoleSyncHooks, VERIFICATION_PANEL_MARKER } from './commands/handlers.js';
 import { loadBotConfig } from './config.js';
 import { BotVault } from './vault.js';
 import { GiveawayCommands } from './commands/giveaways.js';
@@ -26,7 +26,7 @@ async function main() {
 
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, ...(process.env.DISCORD_WELCOME_CHANNEL_ID ? [GatewayIntentBits.GuildMembers] : []),
-      ...(process.env.DISCORD_VERIFY_MESSAGE_ID ? [GatewayIntentBits.GuildMessageReactions] : [])],
+      ...(process.env.DISCORD_VERIFY_ROLE_ID ? [GatewayIntentBits.GuildMessageReactions] : [])],
     partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
     presence: {
       status: 'online',
@@ -136,12 +136,12 @@ async function main() {
   });
 
   client.on(Events.MessageReactionAdd, async (reaction, user) => {
-    const { DISCORD_VERIFY_MESSAGE_ID: messageId, DISCORD_VERIFY_CHANNEL_ID: channelId,
-      DISCORD_VERIFY_ROLE_ID: roleId } = process.env;
-    if (!messageId || !channelId || !roleId || user.bot || reaction.emoji.id || reaction.emoji.name !== '✅' ||
-        reaction.message.id !== messageId || reaction.message.channelId !== channelId ||
+    const { DISCORD_VERIFY_ROLE_ID: roleId } = process.env;
+    if (!roleId || user.bot || reaction.emoji.id || reaction.emoji.name !== '✅' ||
         reaction.message.guildId !== communityGuildId) return;
     try {
+      const message = reaction.message.partial ? await reaction.message.fetch() : reaction.message;
+      if (!message.embeds.some(embed => embed.footer?.text === VERIFICATION_PANEL_MARKER)) return;
       const guild = await client.guilds.fetch(communityGuildId);
       const role = await guild.roles.fetch(roleId, { force: true });
       if (!role || role.id === guild.id || role.managed || !role.editable || role.permissions.bitfield !== 0n) return;

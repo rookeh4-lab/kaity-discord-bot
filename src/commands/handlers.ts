@@ -27,6 +27,7 @@ const KEY_FORMAT = /^KAITY-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/i;
 export const PERSISTENT_REDEEM_BUTTON_ID = 'kaity:redeem_open';
 export const PERSISTENT_REDEEM_MODAL_ID = 'kaity:redeem_modal';
 export const REDEEM_MODAL_INPUT_ID = 'license_key';
+export const VERIFICATION_PANEL_MARKER = 'KAITY VERIFICATION PANEL';
 
 export interface PendingConfirmation {
   id: string;
@@ -63,6 +64,16 @@ export function buildRedemptionPanelPayload() {
   );
 
   return { embeds: [embed], components: [row] };
+}
+
+/** A reusable verification panel that can be posted in any administrator-selected channel. */
+export function buildVerificationPanelPayload() {
+  const embed = new EmbedBuilder()
+    .setColor(0x4387ff)
+    .setTitle('Verify your Discord account')
+    .setDescription('React with ✅ below to unlock the Kaity community channels.')
+    .setFooter({ text: VERIFICATION_PANEL_MARKER });
+  return { embeds: [embed] };
 }
 
 export function buildRedeemModal(): ModalBuilder {
@@ -489,6 +500,25 @@ export class BotCommandRouter {
     }
     if (sub === 'review') {
       await this.ticketReview.handlePanelReview(interaction);
+      return;
+    }
+    if (sub === 'verify') {
+      await interaction.deferReply({ ephemeral: true });
+      const rawChannel = interaction.options.getChannel('channel', true);
+      const target = await interaction.guild?.channels.fetch(rawChannel.id).catch(() => null);
+      if (!target || !target.isTextBased() || !('send' in target)) {
+        await interaction.editReply({ content: 'Selected channel does not support panel messages.' });
+        return;
+      }
+      try {
+        const message = await (target as TextChannel).send(buildVerificationPanelPayload());
+        await message.react('✅');
+        await this.hooks.logAudit(`Admin ${interaction.user.id} published verification panel in #${rawChannel.id}`);
+        await interaction.editReply({ content: `Published verification panel in <#${rawChannel.id}>. Members can react with ✅.` });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to send message';
+        await interaction.editReply({ content: `Failed to post verification panel (${msg}). Check Send Messages, Embed Links and Add Reactions permissions.` });
+      }
       return;
     }
     if (sub !== 'redeem') return;

@@ -187,6 +187,18 @@ export function buildSlashCommands() {
             .setDescription('Optional separate channel where submitted reviews are posted')
             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
         )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('verify')
+        .setDescription('[Admin] Publish a reusable verification panel in any channel')
+        .addChannelOption((opt) =>
+          opt
+            .setName('channel')
+            .setDescription('Channel where the verification panel is posted')
+            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+            .setRequired(true)
+        )
     );
 
   const ticketCmd = new SlashCommandBuilder()
